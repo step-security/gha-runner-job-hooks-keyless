@@ -130,6 +130,15 @@ test("describeKeylessStatus names the cause and says the job is unprotected", ()
   assert.match(text, /NOT protected/);
 });
 
+test("describeKeylessStatus does not double the final period", () => {
+  const text = status.describeKeylessStatus({
+    status: "error",
+    message: "can't find the specified secret.",
+    since: "",
+  });
+  assert.match(text, /specified secret\. This job/);
+});
+
 test("reportKeylessStatus: annotates and logs, job continues by default", () => {
   let exitCode;
   const out = captureConsole(() =>

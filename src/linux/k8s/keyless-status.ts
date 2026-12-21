@@ -90,8 +90,10 @@ export async function waitForKeylessStatus(
 
 export function describeKeylessStatus(status: KeylessStatus): string {
   const since = status.since ? ` (since ${status.since})` : "";
+  // AWS error texts usually end in a period already.
+  const message = status.message.replace(/[.\s]+$/, "");
   return (
-    `The StepSecurity agent on this node has no API key${since}: ${status.message}. ` +
+    `The StepSecurity agent on this node has no API key${since}: ${message}. ` +
     "This job is NOT protected by Harden-Runner. Check the keyless setup " +
     "(IAM role / IRSA or Pod Identity trust policy, Secrets Manager secret " +
     "name and permissions, network access to AWS), or ask the cluster " +
