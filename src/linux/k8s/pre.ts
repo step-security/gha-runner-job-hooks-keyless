@@ -11,6 +11,12 @@ import {
   fetchWorkflowPolicyStatus,
   handleBlockedRunPolicyEvaluation,
 } from "../../lib/policy";
+import {
+  KeylessStatus,
+  readKeylessStatus,
+  reportKeylessStatus,
+  waitForKeylessStatus,
+} from "./keyless-status";
 import { buildPrejobPolicyPayload, resolveK8sScopedOwner } from "./scope";
 
 const RuntimeConfig = {
@@ -47,14 +53,19 @@ export async function runK8sPreJobHook(): Promise<void> {
     const policySignal = getPolicySignal(scopedOwner);
     emitPolicySignal(echoCommand, policySignal);
 
-    if (shouldSleep) {
-      await waitForPolicy(
-        scopedOwner,
-        RuntimeConfig.repo,
-        RuntimeConfig.correlationId,
-        policySignal,
-        echoCommand,
-      );
+    // Either wait loop returns the agent's keyless failure, when it left one.
+    const keylessStatus = shouldSleep
+      ? await waitForPolicy(
+          scopedOwner,
+          RuntimeConfig.repo,
+          RuntimeConfig.correlationId,
+          policySignal,
+          echoCommand,
+        )
+      : await waitForKeylessStatus();
+    if (keylessStatus) {
+      reportKeylessStatus(keylessStatus);
+      return;
     }
   } else {
     logInfo("No policy configured from Policy Store");
@@ -69,7 +80,7 @@ async function waitForPolicy(
   correlationId: string,
   policySignal: string,
   echoCommand: string,
-): Promise<void> {
+): Promise<KeylessStatus | null> {
   const maxPollTimeSeconds = 10;
   const pollIntervalMs = 1000;
 
@@ -78,13 +89,21 @@ async function waitForPolicy(
   const startTime = Date.now();
 
   while (true) {
+    // The agent cannot apply a policy without its API key; it says so here
+    // instead of the policy ever reaching APPLIED.
+    const keylessStatus = readKeylessStatus();
+    if (keylessStatus) {
+      return keylessStatus;
+    }
+
     const elapsedSeconds = Math.floor((Date.now() - startTime) / 1000);
 
     if (elapsedSeconds >= maxPollTimeSeconds) {
       logInfo(
         `Timeout waiting for policy status after ${elapsedSeconds}s, continuing...`,
       );
-      return;
+      // The agent may have reported since the last poll.
+      return readKeylessStatus();
     }
 
     const status = await checkPolicyStatus(owner, repo, correlationId);
@@ -92,7 +111,7 @@ async function waitForPolicy(
     switch (status) {
       case "APPLIED":
         logInfo("Policy applied successfully, continuing execution");
-        return;
+        return null;
       case "NOT_APPLIED":
         logInfo(
           `Policy not yet applied, polling... (${elapsedSeconds}s/${maxPollTimeSeconds}s)`,
@@ -104,7 +123,7 @@ async function waitForPolicy(
       default:
         logInfo("Received SLEEP status, falling back to sleep 10");
         await sleep(10_000);
-        return;
+        return readKeylessStatus();
     }
   }
 }
