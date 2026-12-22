@@ -16,6 +16,19 @@ export type WorkflowPolicyCheckResult = {
 };
 
 export type WorkflowPolicyStatus = "APPLIED" | "NOT_APPLIED" | "SLEEP";
+// What the ARC agent reported about this job, filed by the backend under the
+// nonce the prejob hook sent in step_policy_diag_<nonce>. "error" carries the
+// agent's error lines (and the backend's own reason, e.g. a rejected key).
+export type AgentDiag = {
+  status: "ok" | "error";
+  logs: string[];
+};
+
+export type WorkflowPolicyStatusDetail = {
+  status: WorkflowPolicyStatus;
+  diag: AgentDiag | null;
+};
+
 export type RunPolicyConclusion = "block" | "proceed";
 
 export type RunPolicyEvaluation = {
@@ -170,20 +183,64 @@ export async function fetchWorkflowPolicyStatus(params: {
   repo: string;
   correlationId: string;
 }): Promise<WorkflowPolicyStatus> {
+  return (await fetchWorkflowPolicyStatusDetail(params)).status;
+}
+
+// Same call as fetchWorkflowPolicyStatus. With diagNonce it also asks for the
+// agent's diagnostics; a backend that does not know the parameter simply
+// answers without a diag field.
+export async function fetchWorkflowPolicyStatusDetail(params: {
+  owner: string;
+  repo: string;
+  correlationId: string;
+  diagNonce?: string;
+}): Promise<WorkflowPolicyStatusDetail> {
   const url = new URL(
     `${Urls.stepSecurityApi}/github/${params.owner}/${params.repo}/actions/policies/workflow-policy/status`,
   );
   url.searchParams.append("correlation_id", params.correlationId);
+  if (params.diagNonce) {
+    url.searchParams.append("diag_nonce", params.diagNonce);
+  }
 
   try {
     const { statusCode, body } = await getWithRetry(url);
     if (String(statusCode) !== "200") {
-      return "SLEEP";
+      return { status: "SLEEP", diag: null };
     }
 
-    return parseStatusField(body);
+    return {
+      status: parseStatusField(body),
+      diag: parseAgentDiagFromBody(body),
+    };
   } catch {
-    return "SLEEP";
+    return { status: "SLEEP", diag: null };
+  }
+}
+
+const MaxDiagLogs = 40;
+
+export function parseAgentDiag(value: unknown): AgentDiag | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const raw = value as Record<string, unknown>;
+  if (raw.status !== "ok" && raw.status !== "error") {
+    return null;
+  }
+  const logs = Array.isArray(raw.logs)
+    ? raw.logs
+        .filter((line): line is string => typeof line === "string")
+        .slice(0, MaxDiagLogs)
+    : [];
+  return { status: raw.status, logs };
+}
+
+function parseAgentDiagFromBody(body: string): AgentDiag | null {
+  try {
+    return parseAgentDiag((JSON.parse(body) as { diag?: unknown }).diag);
+  } catch {
+    return null;
   }
 }
 

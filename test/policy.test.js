@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const {
+  parseAgentDiag,
   parsePolicyStoreConfig,
   parseRunPolicyEvaluation,
 } = require("../src/lib/policy.ts");
@@ -71,4 +72,23 @@ test("parseRunPolicyEvaluation rejects malformed evaluations", () => {
   for (const value of [null, "block", {}, { conclusion: "unknown" }]) {
     assert.equal(parseRunPolicyEvaluation(value), null);
   }
+});
+
+test("parseAgentDiag accepts ok and error reports", () => {
+  assert.deepEqual(parseAgentDiag({ status: "ok" }), { status: "ok", logs: [] });
+  assert.deepEqual(
+    parseAgentDiag({ status: "error", logs: ["a", 3, "b", null] }),
+    { status: "error", logs: ["a", "b"] },
+  );
+});
+
+test("parseAgentDiag rejects anything else", () => {
+  for (const value of [undefined, null, "error", 7, [], {}, { status: "pending" }, { logs: ["x"] }]) {
+    assert.equal(parseAgentDiag(value), null, JSON.stringify(value));
+  }
+});
+
+test("parseAgentDiag caps the number of lines", () => {
+  const logs = Array.from({ length: 100 }, (_, i) => `l${i}`);
+  assert.equal(parseAgentDiag({ status: "error", logs }).logs.length, 40);
 });
