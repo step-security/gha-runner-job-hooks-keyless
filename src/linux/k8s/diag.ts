@@ -58,7 +58,10 @@ export function diagLines(diag: AgentDiag): string[] {
 
 export function describeDiag(diag: AgentDiag): string {
   const lines = diagLines(diag);
-  const detail = lines.length > 0 ? lines.join(" | ") : "no details were given";
+  // AWS error texts usually end in a period already.
+  const detail = (
+    lines.length > 0 ? lines.join(" | ") : "no details were given"
+  ).replace(/[.\s]+$/, "");
   return (
     `The StepSecurity agent on this node reported a problem: ${detail}. ` +
     "This job may NOT be protected by Harden-Runner. If it mentions the API " +

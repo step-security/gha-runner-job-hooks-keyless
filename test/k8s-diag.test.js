@@ -115,3 +115,8 @@ test("reportDiag: fails the job when asked to", () => {
   );
   assert.equal(exitCode, 1);
 });
+
+test("describeDiag: does not double the final period", () => {
+  const text = diag.describeDiag({ status: "error", logs: ["can't find the specified secret."] });
+  assert.match(text, /specified secret\. This job/);
+});
