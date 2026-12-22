@@ -52,7 +52,7 @@ test("sanitizeDiagLine: untrusted text cannot start a workflow command", () => {
 
 test("sanitizeDiagLine: long lines are truncated", () => {
   const out = diag.sanitizeDiagLine("x".repeat(1000));
-  assert.equal(out.length, 303);
+  assert.equal(out.length, 603);
   assert.ok(out.endsWith("..."));
 });
 

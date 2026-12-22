@@ -11,7 +11,7 @@ import { appendSummaryMarkdown } from "../../lib/summary";
 // nonce, and the status poll returns it as `diag`. See pre.ts.
 
 const MaxLines = 10;
-const MaxLineLength = 300;
+const MaxLineLength = 600;
 
 // 128 bits, lowercase hex: the agent only accepts [0-9a-f]{16,64}, and an "_"
 // would break the echo's field split.
