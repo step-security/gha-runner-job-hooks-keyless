@@ -10,6 +10,7 @@ import { AgentDiag } from "../../lib/policy";
 // nonce, and the status poll returns it as `diag`. See pre.ts.
 
 const MaxLines = 10;
+const ContextLine = /^(Artifactory|HookConfig|ApiKey) (action|status|source)=/;
 const MaxLineLength = 600;
 
 // 128 bits, lowercase hex: the agent only accepts [0-9a-f]{16,64}, and an "_"
@@ -60,24 +61,28 @@ export function diagLines(diag: AgentDiag): string[] {
 //   [StepSecurity] Warning: ApiKey status=failed error=<detail>
 //   [StepSecurity] Error: [AccessDeniedException] <detail>
 export function describeDiag(diag: AgentDiag): {
-  source: string;
+  context: string[];
   subject: string;
   errorClass: string;
   detail: string;
 } {
-  // The agent names where its key comes from, as the VM hook does with
-  // "ApiKey source=secrets-manager secret_name=...": shown on its own line.
+  // The agent sends how it resolved its key in the VM hook's own log format
+  // ("Artifactory action=search ...", "HookConfig action=try ...", "ApiKey
+  // source=..."): shown line by line, ahead of the warning, not as error text.
   const all = diagLines(diag);
-  const source = all.find((line) => line.startsWith("ApiKey source=")) ?? "";
-  const lines = all.filter((line) => line !== source);
+  const isContext = (line: string) => ContextLine.test(line);
+  const context = all.filter(isContext);
+  const lines = all.filter((line) => !isContext(line));
   // AWS error texts usually end in a period already.
   const detail = (
     lines.length > 0 ? lines.join(" | ") : "no details were given"
   ).replace(/[.\s]+$/, "");
   const subject =
-    source || /api key|keyless|secret/i.test(detail) ? "ApiKey" : "Agent";
+    context.length > 0 || /api key|keyless|secret/i.test(detail)
+      ? "ApiKey"
+      : "Agent";
   const errorClass = detail.match(/\b([A-Z][A-Za-z]+Exception)\b/)?.[1] ?? "";
-  return { source, subject, errorClass, detail };
+  return { context, subject, errorClass, detail };
 }
 
 // Surfaces the report in the Set up runner step log, as the VM hook does for a
@@ -90,10 +95,10 @@ export function reportDiag(
     exit?: (code: number) => never;
   } = {},
 ): void {
-  const { source, subject, errorClass, detail } = describeDiag(diag);
+  const { context, subject, errorClass, detail } = describeDiag(diag);
   // Same stream as the warning below: the runner interleaves stdout and
-  // stderr by arrival, and the source line must come first.
-  if (source) console.error(`[StepSecurity] ${source}`);
+  // stderr by arrival, and these lines must come first.
+  for (const line of context) console.error(`[StepSecurity] ${line}`);
   logWarning(`${subject} status=failed error=${detail}`);
   logError(errorClass ? `[${errorClass}] ${detail}` : detail);
 

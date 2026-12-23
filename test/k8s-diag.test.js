@@ -88,9 +88,24 @@ test("describeDiag: the key source line is kept apart from the error detail", ()
       "[keyless] AccessDeniedException: no",
     ],
   });
-  assert.equal(d.source, "ApiKey source=secrets-manager secret_name=s/x region=us-west-2");
+  assert.deepEqual(d.context, ["ApiKey source=secrets-manager secret_name=s/x region=us-west-2"]);
   assert.ok(!d.detail.includes("secret_name"));
   assert.match(d.detail, /^backend: missing API key \| \[keyless\]/);
+});
+
+test("describeDiag: Artifactory and HookConfig lines are context too", () => {
+  const d = diag.describeDiag({
+    status: "error",
+    logs: [
+      'Artifactory action=search url="https://a/api" repo="r"',
+      "HookConfig status=found count=1",
+      "ApiKey source=secrets-manager secret_name=s/x",
+      'HookConfig action=try attempt=1/1 url="https://a/c.json"',
+      "[keyless] AccessDenied: no",
+    ],
+  });
+  assert.equal(d.context.length, 4);
+  assert.equal(d.detail, "[keyless] AccessDenied: no");
 });
 
 test("reportDiag: prints the key source line before the warning", () => {
