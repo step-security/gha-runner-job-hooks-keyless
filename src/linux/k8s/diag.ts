@@ -91,7 +91,9 @@ export function reportDiag(
   } = {},
 ): void {
   const { source, subject, errorClass, detail } = describeDiag(diag);
-  if (source) logInfo(source);
+  // Same stream as the warning below: the runner interleaves stdout and
+  // stderr by arrival, and the source line must come first.
+  if (source) console.error(`[StepSecurity] ${source}`);
   logWarning(`${subject} status=failed error=${detail}`);
   logError(errorClass ? `[${errorClass}] ${detail}` : detail);
 

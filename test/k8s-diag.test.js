@@ -100,7 +100,9 @@ test("reportDiag: prints the key source line before the warning", () => {
       { failOnError: false },
     ),
   );
-  assert.ok(out.log.some((l) => l === "[StepSecurity] ApiKey source=secrets-manager secret_name=s/x region=r"));
+  const src = out.error.indexOf("[StepSecurity] ApiKey source=secrets-manager secret_name=s/x region=r");
+  const warn = out.error.findIndex((l) => l.startsWith("[StepSecurity] Warning:"));
+  assert.ok(src >= 0 && warn > src, "source line must come before the warning");
   assert.ok(out.error.some((l) => l.startsWith("[StepSecurity] Warning: ApiKey status=failed error=boom")));
 });
 
