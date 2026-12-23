@@ -56,21 +56,28 @@ export function diagLines(diag: AgentDiag): string[] {
 }
 
 // Same shape as the VM hook's key failure lines, for example:
+//   [StepSecurity] ApiKey source=secrets-manager secret_name=... region=...
 //   [StepSecurity] Warning: ApiKey status=failed error=<detail>
 //   [StepSecurity] Error: [AccessDeniedException] <detail>
 export function describeDiag(diag: AgentDiag): {
+  source: string;
   subject: string;
   errorClass: string;
   detail: string;
 } {
-  const lines = diagLines(diag);
+  // The agent names where its key comes from, as the VM hook does with
+  // "ApiKey source=secrets-manager secret_name=...": shown on its own line.
+  const all = diagLines(diag);
+  const source = all.find((line) => line.startsWith("ApiKey source=")) ?? "";
+  const lines = all.filter((line) => line !== source);
   // AWS error texts usually end in a period already.
   const detail = (
     lines.length > 0 ? lines.join(" | ") : "no details were given"
   ).replace(/[.\s]+$/, "");
-  const subject = /api key|keyless|secret/i.test(detail) ? "ApiKey" : "Agent";
+  const subject =
+    source || /api key|keyless|secret/i.test(detail) ? "ApiKey" : "Agent";
   const errorClass = detail.match(/\b([A-Z][A-Za-z]+Exception)\b/)?.[1] ?? "";
-  return { subject, errorClass, detail };
+  return { source, subject, errorClass, detail };
 }
 
 // Surfaces the report in the Set up runner step log, as the VM hook does for a
@@ -83,7 +90,8 @@ export function reportDiag(
     exit?: (code: number) => never;
   } = {},
 ): void {
-  const { subject, errorClass, detail } = describeDiag(diag);
+  const { source, subject, errorClass, detail } = describeDiag(diag);
+  if (source) logInfo(source);
   logWarning(`${subject} status=failed error=${detail}`);
   logError(errorClass ? `[${errorClass}] ${detail}` : detail);
 

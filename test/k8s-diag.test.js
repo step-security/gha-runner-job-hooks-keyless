@@ -79,6 +79,31 @@ test("describeDiag: a report that is not about the key is about the agent", () =
   assert.equal(d.errorClass, "");
 });
 
+test("describeDiag: the key source line is kept apart from the error detail", () => {
+  const d = diag.describeDiag({
+    status: "error",
+    logs: [
+      "backend: missing API key",
+      "ApiKey source=secrets-manager secret_name=s/x region=us-west-2",
+      "[keyless] AccessDeniedException: no",
+    ],
+  });
+  assert.equal(d.source, "ApiKey source=secrets-manager secret_name=s/x region=us-west-2");
+  assert.ok(!d.detail.includes("secret_name"));
+  assert.match(d.detail, /^backend: missing API key \| \[keyless\]/);
+});
+
+test("reportDiag: prints the key source line before the warning", () => {
+  const out = captureConsole(() =>
+    diag.reportDiag(
+      { status: "error", logs: ["ApiKey source=secrets-manager secret_name=s/x region=r", "boom"] },
+      { failOnError: false },
+    ),
+  );
+  assert.ok(out.log.some((l) => l === "[StepSecurity] ApiKey source=secrets-manager secret_name=s/x region=r"));
+  assert.ok(out.error.some((l) => l.startsWith("[StepSecurity] Warning: ApiKey status=failed error=boom")));
+});
+
 test("describeDiag: an error without lines still says so", () => {
   assert.match(diag.describeDiag({ status: "error", logs: [] }).detail, /no details were given/);
 });
