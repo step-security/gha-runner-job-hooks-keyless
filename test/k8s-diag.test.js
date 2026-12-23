@@ -41,12 +41,13 @@ test("diagWaitMs and diagFailOnError read the environment", () => {
   assert.equal(diag.diagFailOnError({ STEP_DIAG_FAIL_ON_ERROR: "1" }), false);
 });
 
-test("sanitizeDiagLine: untrusted text cannot start a workflow command", () => {
+test("sanitizeDiagLine: untrusted text is flattened to one line, ARNs stay intact", () => {
   assert.equal(
     diag.sanitizeDiagLine("boom\n::error::injected\r\n::set-output name=x::y"),
-    "boom : :error: :injected : :set-output name=x: :y",
+    "boom ::error::injected ::set-output name=x::y",
   );
-  assert.ok(!diag.sanitizeDiagLine("a::b").includes("::"));
+  const arn = "arn:aws:sts::<account-id>:assumed-role/r/s";
+  assert.equal(diag.sanitizeDiagLine(arn), arn);
   assert.equal(diag.sanitizeDiagLine("a\u0000b\u2028c\t d"), "a b c d");
 });
 
@@ -151,8 +152,8 @@ test("reportDiag: hostile input stays on one line and starts no workflow command
   );
   const all = [...out.log, ...out.error];
   assert.ok(!all.some((l) => l.startsWith("::")));
+  assert.ok(all.every((l) => l.startsWith("[StepSecurity] ")), "every printed line carries the prefix");
   assert.equal(out.error.filter((l) => l.startsWith("[StepSecurity] Warning:")).length, 1);
-  assert.ok(!all.some((l) => l.includes("::error")));
 });
 
 test("reportDiag: fails the job when asked to", () => {

@@ -35,13 +35,14 @@ export function diagFailOnError(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 // The lines come from the agent, through the backend: treat them as untrusted.
-// They end up in the step log, where a "::" at the start of a line or a
-// newline would be read as a workflow command.
+// They end up in the step log, where a workflow command must start a line:
+// newlines are flattened here and every printed line starts with
+// "[StepSecurity] ", so a "::" inside the text is harmless and stays (ARNs
+// contain it).
 export function sanitizeDiagLine(line: string): string {
   const flat = line
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ")
-    .replace(/::/g, ": :")
     .replace(/\s+/g, " ")
     .trim();
   return flat.length > MaxLineLength
