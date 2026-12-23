@@ -1,8 +1,7 @@
 import { randomBytes } from "crypto";
 
-import { logError, logErrorAnnotation, logInfo } from "../../lib/common";
+import { logError, logInfo, logWarning } from "../../lib/common";
 import { AgentDiag } from "../../lib/policy";
-import { appendSummaryMarkdown } from "../../lib/summary";
 
 // The ARC agent runs in a DaemonSet the security team usually cannot read logs
 // from. To let the "Set up runner" step say why a job is not protected, the
@@ -35,8 +34,8 @@ export function diagFailOnError(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 // The lines come from the agent, through the backend: treat them as untrusted.
-// They end up in an annotation (a "::" or a newline there is a workflow
-// command) and in Markdown.
+// They end up in the step log, where a "::" at the start of a line or a
+// newline would be read as a workflow command.
 export function sanitizeDiagLine(line: string): string {
   const flat = line
     // eslint-disable-next-line no-control-regex
@@ -56,26 +55,27 @@ export function diagLines(diag: AgentDiag): string[] {
     .slice(0, MaxLines);
 }
 
-export function describeDiag(diag: AgentDiag): string {
+// Same shape as the VM hook's key failure lines, for example:
+//   [StepSecurity] Warning: ApiKey status=failed error=<detail>
+//   [StepSecurity] Error: [AccessDeniedException] <detail>
+export function describeDiag(diag: AgentDiag): {
+  subject: string;
+  errorClass: string;
+  detail: string;
+} {
   const lines = diagLines(diag);
   // AWS error texts usually end in a period already.
   const detail = (
     lines.length > 0 ? lines.join(" | ") : "no details were given"
   ).replace(/[.\s]+$/, "");
-  return (
-    `The StepSecurity agent on this node reported a problem: ${detail}. ` +
-    "This job may NOT be protected by Harden-Runner. If it mentions the API " +
-    "key, check the keyless setup (IAM role / IRSA or Pod Identity trust " +
-    "policy, Secrets Manager secret name and permissions, network access to " +
-    "AWS). Otherwise ask the cluster administrator to check the " +
-    "arc-harden-runner DaemonSet logs."
-  );
+  const subject = /api key|keyless|secret/i.test(detail) ? "ApiKey" : "Agent";
+  const errorClass = detail.match(/\b([A-Z][A-Za-z]+Exception)\b/)?.[1] ?? "";
+  return { subject, errorClass, detail };
 }
 
-// Surfaces the report on the Set up runner step: an error annotation on the
-// run, the step log, and the job summary. Fails the step only when
-// STEP_DIAG_FAIL_ON_ERROR=true; otherwise the job runs, as the VM hook does
-// when it cannot resolve a key, and the annotation is how it is noticed.
+// Surfaces the report in the Set up runner step log, as the VM hook does for a
+// key it cannot resolve. Fails the step only when STEP_DIAG_FAIL_ON_ERROR=true;
+// otherwise the job runs.
 export function reportDiag(
   diag: AgentDiag,
   options: {
@@ -83,17 +83,9 @@ export function reportDiag(
     exit?: (code: number) => never;
   } = {},
 ): void {
-  const description = describeDiag(diag);
-  logErrorAnnotation("StepSecurity agent", description);
-  logError(description);
-
-  const items = diagLines(diag)
-    .map((line) => `- \`${line.replace(/`/g, "'")}\``)
-    .join("\n");
-  appendSummaryMarkdown(
-    `## StepSecurity Harden-Runner: agent reported a problem\n\n${items}\n\n` +
-      "This job may not be protected. See the Set up runner step.\n",
-  );
+  const { subject, errorClass, detail } = describeDiag(diag);
+  logWarning(`${subject} status=failed error=${detail}`);
+  logError(errorClass ? `[${errorClass}] ${detail}` : detail);
 
   if (options.failOnError ?? diagFailOnError()) {
     logInfo("STEP_DIAG_FAIL_ON_ERROR=true, failing the job");

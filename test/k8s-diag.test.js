@@ -63,46 +63,54 @@ test("diagLines: drops empties and caps the count", () => {
   assert.equal(lines[0], "line 0");
 });
 
-test("describeDiag: names the cause and says the job may be unprotected", () => {
-  const text = diag.describeDiag({
+test("describeDiag: names the cause, the subject and the error class", () => {
+  const d = diag.describeDiag({
     status: "error",
-    logs: ["[keyless] API key unavailable: AccessDenied", "invalid API key"],
+    logs: ["backend: API key rejected (HTTP 403)", "[keyless] AccessDeniedException: not authorized"],
   });
-  assert.match(text, /AccessDenied \| invalid API key/);
-  assert.match(text, /may NOT be protected/);
+  assert.equal(d.subject, "ApiKey");
+  assert.equal(d.errorClass, "AccessDeniedException");
+  assert.match(d.detail, /API key rejected \(HTTP 403\) \| \[keyless\] AccessDeniedException/);
+});
+
+test("describeDiag: a report that is not about the key is about the agent", () => {
+  const d = diag.describeDiag({ status: "error", logs: ["[prejob] error getting policy: timeout"] });
+  assert.equal(d.subject, "Agent");
+  assert.equal(d.errorClass, "");
 });
 
 test("describeDiag: an error without lines still says so", () => {
-  assert.match(diag.describeDiag({ status: "error", logs: [] }), /no details were given/);
+  assert.match(diag.describeDiag({ status: "error", logs: [] }).detail, /no details were given/);
 });
 
-test("reportDiag: annotates and logs, job continues by default", () => {
+test("reportDiag: logs the VM-style warning and error lines, job continues by default", () => {
   let exitCode;
   const out = captureConsole(() =>
     diag.reportDiag(
-      { status: "error", logs: ["AccessDenied"] },
+      { status: "error", logs: ["[keyless] AccessDeniedException: not authorized"] },
       { failOnError: false, exit: (code) => { exitCode = code; } },
     ),
   );
   assert.equal(exitCode, undefined);
   assert.ok(
-    out.log.some((l) => l.startsWith("::error title=StepSecurity agent::") && l.includes("AccessDenied")),
-    "missing error annotation",
+    out.error.some((l) => l.startsWith("[StepSecurity] Warning: ApiKey status=failed error=") && l.includes("AccessDeniedException")),
+    "missing warning line",
   );
-  assert.ok(out.error.some((l) => l.includes("[StepSecurity] Error:") && l.includes("AccessDenied")));
+  assert.ok(out.error.some((l) => l.startsWith("[StepSecurity] Error: [AccessDeniedException] ")));
+  assert.ok(!out.log.some((l) => l.startsWith("::")), "no workflow command expected");
 });
 
-test("reportDiag: the annotation is one line even for hostile input", () => {
+test("reportDiag: hostile input stays on one line and starts no workflow command", () => {
   const out = captureConsole(() =>
     diag.reportDiag(
       { status: "error", logs: ["x\n::error title=pwned::gotcha"] },
       { failOnError: false },
     ),
   );
-  const annotations = out.log.filter((l) => l.startsWith("::"));
-  assert.equal(annotations.length, 1);
-  assert.ok(!annotations[0].slice(2).includes("::error"));
-  assert.ok(!out.log.some((l) => l.startsWith("::error title=pwned")));
+  const all = [...out.log, ...out.error];
+  assert.ok(!all.some((l) => l.startsWith("::")));
+  assert.equal(out.error.filter((l) => l.startsWith("[StepSecurity] Warning:")).length, 1);
+  assert.ok(!all.some((l) => l.includes("::error")));
 });
 
 test("reportDiag: fails the job when asked to", () => {
@@ -117,6 +125,6 @@ test("reportDiag: fails the job when asked to", () => {
 });
 
 test("describeDiag: does not double the final period", () => {
-  const text = diag.describeDiag({ status: "error", logs: ["can't find the specified secret."] });
-  assert.match(text, /specified secret\. This job/);
+  const d = diag.describeDiag({ status: "error", logs: ["can't find the specified secret."] });
+  assert.equal(d.detail, "can't find the specified secret");
 });

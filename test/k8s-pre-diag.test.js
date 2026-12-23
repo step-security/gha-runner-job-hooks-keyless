@@ -83,7 +83,8 @@ async function run(backend) {
   return { world, out, statusReqs };
 }
 
-const annotations = (out) => out.log.filter((l) => l.startsWith("::error title=StepSecurity agent::"));
+const annotations = (out) =>
+  out.error.filter((l) => /^\[StepSecurity\] Warning: (ApiKey|Agent) status=failed/.test(l));
 
 test("sends the diag nonce before the prejob echo, and polls with it", async () => {
   const { world, statusReqs, out } = await run((u) =>
