@@ -7,10 +7,12 @@ import {
 import { toBase64Utf8 } from "../../lib/encoding";
 import { getGithubRunContext } from "../../lib/github-context";
 import {
+  AgentDiag,
   fetchWorkflowPolicyCheck,
-  fetchWorkflowPolicyStatus,
+  fetchWorkflowPolicyStatusDetail,
   handleBlockedRunPolicyEvaluation,
 } from "../../lib/policy";
+import { diagSignal, diagWaitMs, newDiagNonce, reportDiag } from "./diag";
 import { buildPrejobPolicyPayload, resolveK8sScopedOwner } from "./scope";
 
 const RuntimeConfig = {
@@ -44,17 +46,34 @@ export async function runK8sPreJobHook(): Promise<void> {
   if (hasPolicy) {
     logInfo("Policy found, applying policy...");
 
+    // The nonce goes first: the agent files what went wrong under it, and the
+    // status poll hands it back. An agent or backend that does not know the
+    // echo ignores it, and the hook then behaves as before.
+    const diagNonce = newDiagNonce();
+    emitPolicySignal(echoCommand, diagSignal(diagNonce));
+
     const policySignal = getPolicySignal(scopedOwner);
     emitPolicySignal(echoCommand, policySignal);
 
-    if (shouldSleep) {
-      await waitForPolicy(
-        scopedOwner,
-        RuntimeConfig.repo,
-        RuntimeConfig.correlationId,
-        policySignal,
-        echoCommand,
-      );
+    // Either wait returns the agent's report when it says something went wrong.
+    const diag = shouldSleep
+      ? await waitForPolicy(
+          scopedOwner,
+          RuntimeConfig.repo,
+          RuntimeConfig.correlationId,
+          policySignal,
+          echoCommand,
+          diagNonce,
+        )
+      : await waitForDiag(
+          scopedOwner,
+          RuntimeConfig.repo,
+          RuntimeConfig.correlationId,
+          diagNonce,
+        );
+    if (diag) {
+      reportDiag(diag);
+      return;
     }
   } else {
     logInfo("No policy configured from Policy Store");
@@ -63,13 +82,42 @@ export async function runK8sPreJobHook(): Promise<void> {
   logInfo("PRE-JOB HOOK: Completed successfully");
 }
 
+// Audit mode has no policy poll. Ask the status endpoint for the agent's
+// answer for a short while: an error report is shown, and "applied" or "ok"
+// ends the wait early, so a healthy job pays little.
+async function waitForDiag(
+  owner: string,
+  repo: string,
+  correlationId: string,
+  diagNonce: string,
+): Promise<AgentDiag | null> {
+  const deadline = Date.now() + diagWaitMs();
+  for (;;) {
+    const detail = await fetchWorkflowPolicyStatusDetail({
+      owner,
+      repo,
+      correlationId,
+      diagNonce,
+    });
+    if (detail.diag) {
+      return detail.diag.status === "error" ? detail.diag : null;
+    }
+    // Applied without a diag: a backend that does not report one.
+    if (detail.status === "APPLIED" || Date.now() >= deadline) {
+      return null;
+    }
+    await sleep(250);
+  }
+}
+
 async function waitForPolicy(
   owner: string,
   repo: string,
   correlationId: string,
   policySignal: string,
   echoCommand: string,
-): Promise<void> {
+  diagNonce: string,
+): Promise<AgentDiag | null> {
   const maxPollTimeSeconds = 10;
   const pollIntervalMs = 1000;
 
@@ -84,15 +132,26 @@ async function waitForPolicy(
       logInfo(
         `Timeout waiting for policy status after ${elapsedSeconds}s, continuing...`,
       );
-      return;
+      return null;
     }
 
-    const status = await checkPolicyStatus(owner, repo, correlationId);
+    const { status, diag } = await fetchWorkflowPolicyStatusDetail({
+      owner,
+      repo,
+      correlationId,
+      diagNonce,
+    });
+
+    // The agent cannot apply a policy it cannot fetch (no or rejected API
+    // key); it says so here instead of the policy ever reaching APPLIED.
+    if (diag?.status === "error") {
+      return diag;
+    }
 
     switch (status) {
       case "APPLIED":
         logInfo("Policy applied successfully, continuing execution");
-        return;
+        return null;
       case "NOT_APPLIED":
         logInfo(
           `Policy not yet applied, polling... (${elapsedSeconds}s/${maxPollTimeSeconds}s)`,
@@ -101,20 +160,20 @@ async function waitForPolicy(
         await sleep(pollIntervalMs);
         break;
       case "SLEEP":
-      default:
+      default: {
         logInfo("Received SLEEP status, falling back to sleep 10");
         await sleep(10_000);
-        return;
+        // The agent may have reported while we slept.
+        const last = await fetchWorkflowPolicyStatusDetail({
+          owner,
+          repo,
+          correlationId,
+          diagNonce,
+        });
+        return last.diag?.status === "error" ? last.diag : null;
+      }
     }
   }
-}
-
-async function checkPolicyStatus(
-  owner: string,
-  repo: string,
-  correlationId: string,
-): Promise<"APPLIED" | "NOT_APPLIED" | "SLEEP"> {
-  return fetchWorkflowPolicyStatus({ owner, repo, correlationId });
 }
 
 function getPolicySignal(scopedOwner: string): string {
