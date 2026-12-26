@@ -258,6 +258,8 @@ For more on managing the API key, see:
 
 - [StepSecurity API Key Rotation](docs/key-rotation-flow-generic.md) — how to rotate StepSecurity API keys on a regular schedule with zero downtime, for both VM runners and Kubernetes runners (ARC).
 - [Kubernetes ARC Harden-Runner: Keyless API Key Setup](docs/k8s-keyless-mode-customer-setup.md) — one-time AWS and Helm setup to enable keyless mode for Kubernetes runners (ARC), via either IRSA or EKS Pod Identity.
+- [Kubernetes ARC Harden-Runner: Keyless API Key Setup on AKS](docs/k8s-keyless-mode-customer-setup-aks.md) — one-time Azure and Helm setup to read the ARC API key from Azure Key Vault with AKS Workload Identity. Requires ARC Harden-Runner 2.26.4 or later.
+- [VM Harden-Runner: Keyless API Key Setup on Azure](docs/vm-keyless-mode-customer-setup-azure.md) — draft: Azure VM runners are not supported by the released job hooks yet.
 
 ### Artifactory
 
