@@ -40,11 +40,25 @@ export const WindowsAgentServiceConfig = {
   description: "StepSecurity Harden Runner Agent",
 } as const;
 
+// Where the VM API key is read from: AWS Secrets Manager (default) or Azure
+// Key Vault. The artifactory keyless config carries the matching identity.
+export const CloudProviderConfig = {
+  provider: (process.env.STEP_CLOUD_PROVIDER || "aws").trim().toLowerCase(),
+  // Only needed when the VM has more than one user-assigned managed identity.
+  azureIdentityClientId: process.env.STEP_AZURE_IDENTITY_CLIENT_ID || "",
+  azureAuthorityHost:
+    process.env.AZURE_AUTHORITY_HOST || "https://login.microsoftonline.com/",
+} as const;
+
 export const ApiKeyConfig = {
   envApiKey: process.env.STEP_API_KEY || "",
+  // Key Vault secret names allow letters, digits and hyphens only, so the
+  // Azure default joins the same segments with hyphens.
   secretName:
     process.env.STEP_API_KEY_SECRET_NAME ||
-    "stepsecurity/orgs/<github_env>/<owner>/vm-api-key",
+    (CloudProviderConfig.provider === "azure"
+      ? "stepsecurity-orgs-<github_env>-<owner>-vm-api-key"
+      : "stepsecurity/orgs/<github_env>/<owner>/vm-api-key"),
   secretField: process.env.STEP_API_KEY_SECRET_FIELD || "api_key",
 } as const;
 

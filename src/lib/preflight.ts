@@ -52,6 +52,19 @@ export async function runConfiguredEndpointPreflight(
   }
 }
 
+export async function runAzureEndpointPreflight(
+  authorityHost: string,
+  vaultHost: string,
+): Promise<void> {
+  const failures = await collectEndpointFailures([
+    { label: "Microsoft Entra ID endpoint", url: authorityHost },
+    { label: "Azure Key Vault endpoint", url: `https://${vaultHost}/` },
+  ]);
+  for (const failure of failures) {
+    logWarning(failure);
+  }
+}
+
 export async function runAwsEndpointPreflight(region: string): Promise<void> {
   const failures = await collectEndpointFailures([
     {

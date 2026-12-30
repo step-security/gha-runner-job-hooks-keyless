@@ -1,4 +1,5 @@
 const fs = require("fs") as typeof import("fs");
+const http = require("http") as typeof import("http");
 const https = require("https") as typeof import("https");
 const childProcess = require("child_process") as typeof import("child_process");
 const { pipeline } = require("stream/promises") as typeof import("stream/promises");
@@ -55,6 +56,57 @@ export function httpGet(
     request.on("error", (error: Error) => {
       reject(error);
     });
+  });
+}
+
+export type HttpRequestOptions = {
+  method?: string;
+  headers?: HttpHeaders;
+  body?: string;
+  timeoutMs?: number;
+  maxBodyBytes?: number;
+};
+
+// One request over http or https, without redirects or retries. The Azure key
+// requests carry credentials, so a redirect must never be followed.
+export function httpRequest(
+  url: string | URL,
+  options: HttpRequestOptions = {},
+): Promise<{ statusCode: number; body: string }> {
+  const target = typeof url === "string" ? new URL(url) : url;
+  const client = target.protocol === "http:" ? http : https;
+  const maxBodyBytes = options.maxBodyBytes ?? 1 << 20;
+
+  return new Promise((resolve, reject) => {
+    const request = client.request(
+      target,
+      {
+        method: options.method || "GET",
+        timeout: options.timeoutMs ?? 5000,
+        headers: options.headers || {},
+      },
+      (response) => {
+        let data = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => {
+          if (data.length < maxBodyBytes) {
+            data += chunk;
+          }
+        });
+        response.on("end", () => {
+          resolve({ statusCode: response.statusCode || 0, body: data });
+        });
+        response.on("error", reject);
+      },
+    );
+    request.on("timeout", () => {
+      request.destroy(new Error("Request timeout"));
+    });
+    request.on("error", reject);
+    if (options.body !== undefined) {
+      request.write(options.body);
+    }
+    request.end();
   });
 }
 
