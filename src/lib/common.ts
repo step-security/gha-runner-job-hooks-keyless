@@ -64,7 +64,6 @@ export type HttpRequestOptions = {
   headers?: HttpHeaders;
   body?: string;
   timeoutMs?: number;
-  maxBodyBytes?: number;
 };
 
 // One request over http or https, without redirects or retries. The Azure key
@@ -75,7 +74,6 @@ export function httpRequest(
 ): Promise<{ statusCode: number; body: string }> {
   const target = typeof url === "string" ? new URL(url) : url;
   const client = target.protocol === "http:" ? http : https;
-  const maxBodyBytes = options.maxBodyBytes ?? 1 << 20;
 
   return new Promise((resolve, reject) => {
     const request = client.request(
@@ -89,9 +87,7 @@ export function httpRequest(
         let data = "";
         response.setEncoding("utf8");
         response.on("data", (chunk: string) => {
-          if (data.length < maxBodyBytes) {
-            data += chunk;
-          }
+          data += chunk;
         });
         response.on("end", () => {
           resolve({ statusCode: response.statusCode || 0, body: data });
